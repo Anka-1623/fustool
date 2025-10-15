@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FusTool - Professional Security Scanner</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            overflow-x: hidden;
+        }
+        #root {
+            min-height: 100vh;
+        }
+        
+        /* Animasyonlar */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        @keyframes slideIn {
+            from { transform: translateX(-100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        
+        @keyframes shimmer {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(100%); }
+        }
+        
+        /* Scrollbar Styling */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        
+        ::-webkit-scrollbar-track {
+            background: #1a1f2e;
+        }
+        
+        ::-webkit-scrollbar-thumb {
+            background: #667eea;
+            border-radius: 4px;
+        }
+        
+        ::-webkit-scrollbar-thumb:hover {
+            background: #764ba2;
+        }
+        
+        /* Link hover effects */
+        a {
+            transition: all 0.2s ease;
+        }
+        
+        a:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.3) !important;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState } = React;
+
+        // Top 100 en yaygın portlar
+        const TOP_100_PORTS = [
+            21, 22, 23, 25, 53, 80, 110, 111, 135, 139,
+            143, 443, 445, 993, 995, 1723, 3306, 3389, 5900, 8080,
+            20, 69, 137, 138, 161, 162, 389, 636, 1433, 1434,
+            1521, 2049, 2082, 2083, 2086, 2087, 2095, 2096, 3128, 5432,
+            5800, 5801, 5802, 5803, 5900, 6379, 8000, 8008, 8081, 8443,
+            8888, 9090, 9100, 9999, 10000, 27017, 27018, 27019, 28017, 50000,
+            50070, 3000, 4000, 4443, 5000, 5001, 5555, 6000, 6001, 7000,
+            7001, 7002, 8001, 8002, 8003, 8004, 8005, 8006, 8007, 8009,
+            8010, 8011, 8012, 8013, 8014, 8015, 8016, 8017, 8018, 8019,
+            8020, 8021, 8022, 8023, 8024, 8025, 8026, 8027, 8028, 8029
+        ];
+
+        // Top 1000 port aralığı
+        const TOP_1000_RANGE = "1-1000";
+        
+        // Tüm portlar
+        const ALL_PORTS_RANGE = "1-65535";
+
+        function App() {
+            const [target, setTarget] = useState("");
+            const [scanType, setScanType] = useState("full");
+            const [portOption, setPortOption] = useState("top100");
+            const [customPortRange, setCustomPortRange] = useState("");
+            const [scanning, setScanning] = useState(false);
+            const [scanProgress, setScanProgress] = useState(0);
+            const [scanResults, setScanResults] = useState(null);
+            const [activeTab, setActiveTab] = useState("overview");
+            const [scanHistory, setScanHistory] = useState([]);
+
+            const handleScan = async () => {
+                if (!target) return;
+                
+                setScanning(true);
+                setScanProgress(0);
+                setScanResults(null);
+                
+                // Port aralığını belirle
+                let portRange = "";
+                if (portOption === "top100") {
+                    portRange = TOP_100_PORTS.join(',');
+                } else if (portOption === "top1000") {
+                    portRange = TOP_1000_RANGE;
+                } else if (portOption === "all") {
+                    portRange = ALL_PORTS_RANGE;
+                } else if (portOption === "custom") {
+                    portRange = customPortRange || "1-1000";
+                }
+                
+                const progressInterval = setInterval(() => {
+                    setScanProgress(prev => {
+                        if (prev >= 95) {
+                            clearInterval(progressInterval);
+                            return 95;
+                        }
+                        return prev + Math.random() * 15;
+                    });
+                }, 500);
+
+                try {
+                    const response = await fetch(`http://localhost:8000/scan?target=${encodeURIComponent(target)}&scan_type=${scanType}&port_range=${encodeURIComponent(portRange)}`);
+                    
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+                    
+                    const data = await response.json();
+                    
+                    clearInterval(progressInterval);
+                    setScanProgress(100);
+                    
+                    console.log('Backend Response:', data); // Debug için
+                    
+                    const results = {
+                        target: data.target,
+                        scanType: data.scan_type,
+                        timestamp: data.timestamp,
+                        waf: data.waf || { detected: false, vendor: "" },
+                        summary: {
+                            totalPorts: data.summary.total_ports,
+                            openPorts: data.summary.open_ports,
+                            closedPorts: data.summary.closed_ports,
+                            vulnerabilities: data.summary.vulnerabilities,
+                            criticalVulns: data.summary.critical_vulns,
+                            highVulns: data.summary.high_vulns,
+                            mediumVulns: data.summary.medium_vulns,
+                            lowVulns: data.summary.low_vulns
+                        },
+                        openPorts: data.open_ports || [],
+                        vulnerabilities: data.vulnerabilities || []
+                    };
+                    
+                    console.log('Processed Results:', results); // Debug için
+                    setScanResults(results);
+                    
+                    setScanHistory(prev => [{
+                        id: Date.now(),
+                        target: results.target,
+                        timestamp: results.timestamp,
+                        vulnerabilities: results.summary.vulnerabilities
+                    }, ...prev.slice(0, 9)]);
+                    
+                } catch (error) {
+                    clearInterval(progressInterval);
+                    console.error('Scan Error:', error);
+                    setScanResults({
+                        error: true,
+                        message: `Tarama sırasında bir hata oluştu: ${error.message}. Backend bağlantısını kontrol edin (http://localhost:8000)`
+                    });
+                }
+                
+                setScanning(false);
+            };
+
+            const getSeverityColor = (severity) => {
+                switch(severity) {
+                    case 'critical': return '#dc3545';
+                    case 'high': return '#fd7e14';
+                    case 'medium': return '#ffc107';
+                    case 'low': return '#28a745';
+                    default: return '#6c757d';
+                }
+            };
+
+            const getSeverityBadge = (severity) => {
+                return (
+                    <span style={{
+                        padding: '4px 12px',
+                        borderRadius: '12px',
+                        fontSize: '11px',
+                        fontWeight: '600',
+                        textTransform: 'uppercase',
+                        backgroundColor: getSeverityColor(severity) + '33',
+                        color: getSeverityColor(severity),
+                        border: `1px solid ${getSeverityColor(severity)}`
+                    }}>
+                        {severity}
+                    </span>
+                );
+            };
+
+            return (
+                <div style={{
+                    minHeight: '100vh',
+                    background: 'linear-gradient(135deg, #0f1419 0%, #1a1f2e 100%)',
+                    color: '#e4e6eb'
+                }}>
+                    {/* Header */}
+                    <div style={{
+                        background: '#1a1f2e',
+                        borderBottom: '1px solid #2d3748',
+                        padding: '16px 32px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        boxShadow: '0 2px 8px rgba(0,0,0,0.3)'
+                    }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div style={{
+                                width: '40px',
+                                height: '40px',
+                                background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                                borderRadius: '8px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontWeight: 'bold',
+                                fontSize: '20px'
+                            }}>
+                                F
+                            </div>
+                            <div>
+                                <h1 style={{ margin: 0, fontSize: '24px', fontWeight: '700' }}>FusTool</h1>
+                                <p style={{ margin: 0, fontSize: '12px', color: '#8b92a7' }}>Professional Security Scanner</p>
+                            </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
+                            <span style={{ fontSize: '14px', color: '#8b92a7' }}>v1.0.0</span>
+                        </div>
+                    </div>
+
+                    <div style={{ display: 'flex', minHeight: 'calc(100vh - 73px)' }}>
+                        {/* Sidebar */}
+                        <div style={{
+                            width: '280px',
+                            background: '#1a1f2e',
+                            borderRight: '1px solid #2d3748',
+                            padding: '24px 16px',
+                            overflowY: 'auto'
+                        }}>
+                            <h3 style={{ fontSize: '14px', color: '#8b92a7', textTransform: 'uppercase', marginBottom: '16px', fontWeight: '600' }}>
+                                Tarama Geçmişi
+                            </h3>
+                            {scanHistory.length === 0 ? (
+                                <p style={{ fontSize: '13px', color: '#6c757d', fontStyle: 'italic' }}>Henüz tarama yapılmadı</p>
+                            ) : (
+                                scanHistory.map(scan => (
+                                    <div key={scan.id} style={{
+                                        background: '#252b3b',
+                                        padding: '12px',
+                                        borderRadius: '8px',
+                                        marginBottom: '8px',
+                                        cursor: 'pointer',
+                                        border: '1px solid #2d3748',
+                                        transition: 'all 0.2s',
+                                        animation: 'slideIn 0.3s ease'
+                                    }}
+                                    onMouseEnter={(e) => {
+                                        e.currentTarget.style.background = '#2d3748';
+                                        e.currentTarget.style.transform = 'translateX(4px)';
+                                        e.currentTarget.style.borderColor = '#667eea';
+                                    }}
+                                    onMouseLeave={(e) => {
+                                        e.currentTarget.style.background = '#252b3b';
+                                        e.currentTarget.style.transform = 'translateX(0)';
+                                        e.currentTarget.style.borderColor = '#2d3748';
+                                    }}>
+                                        <div style={{ fontSize: '13px', fontWeight: '600', marginBottom: '4px', color: '#e4e6eb' }}>
+                                            {scan.target}
+                                        </div>
+                                        <div style={{ fontSize: '11px', color: '#8b92a7', marginBottom: '6px' }}>
+                                            {scan.timestamp}
+                                        </div>
+                                        <div style={{ fontSize: '11px' }}>
+                                            <span style={{ color: scan.vulnerabilities > 0 ? '#dc3545' : '#28a745' }}>
+                                                {scan.vulnerabilities} Zafiyet
+                                            </span>
+                                        </div>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+
+                        {/* Main Content */}
+                        <div style={{ flex: 1, overflowY: 'auto', padding: '32px' }}>
+                            {/* Scan Configuration */}
+                            <div style={{
+                                background: '#1a1f2e',
+                                borderRadius: '12px',
+                                padding: '24px',
+                                marginBottom: '24px',
+                                border: '1px solid #2d3748',
+                                boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
+                                animation: 'fadeIn 0.5s ease'
+                            }}>
+                                <h2 style={{ margin: '0 0 20px 0', fontSize: '18px', fontWeight: '600' }}>Yeni Tarama</h2>
+                                
+                                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '16px', marginBottom: '16px' }}>
+                                <div>
+                                <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', fontWeight: '500', color: '#8b92a7' }}>
+                                Hedef (IP veya Domain)
+                                </label>
+                                <input
+                                type="text"
+                                value={target}
+                                onChange={e => setTarget(e.target.value)}
+                                placeholder="örn. 192.168.1.1 veya example.com"
+                                disabled={scanning}
+                                style={{
+                                width: '100%',
+                                padding: '12px 16px',
+                                borderRadius: '8px',
+                                border: '1px solid #2d3748',
+                                background: '#252b3b',
+                                color: '#e4e6eb',
+                                fontSize: '14px',
+                                outline: 'none'
+                                }}
+                                />
+                                </div>
+                                
+                                <div>
+                                <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', fontWeight: '500', color: '#8b92a7' }}>
+                                Tarama Tipi
+                                </label>
+                                <select
+                                value={scanType}
+                                onChange={e => setScanType(e.target.value)}
+                                disabled={scanning}
+                                style={{
+                                width: '100%',
+                                padding: '12px 16px',
+                                borderRadius: '8px',
+                                border: '1px solid #2d3748',
+                                background: '#252b3b',
+                                color: '#e4e6eb',
+                                fontSize: '14px',
+                                outline: 'none',
+                                cursor: 'pointer'
+                                }}
+                                >
+                                <option value="quick">Hızlı Tarama</option>
+                                <option value="full">Tam Tarama</option>
+                                <option value="deep">Derin Tarama</option>
+                                </select>
+                                </div>
+                                
+                                <div>
+                                <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', fontWeight: '500', color: '#8b92a7' }}>
+                                Port Seçeneği
+                                </label>
+                                <select
+                                value={portOption}
+                                onChange={e => setPortOption(e.target.value)}
+                                disabled={scanning}
+                                style={{
+                                width: '100%',
+                                padding: '12px 16px',
+                                borderRadius: '8px',
+                                border: '1px solid #2d3748',
+                                background: '#252b3b',
+                                color: '#e4e6eb',
+                                fontSize: '14px',
+                                outline: 'none',
+                                cursor: 'pointer'
+                                }}
+                                >
+                                <option value="top100">Top 100 Port</option>
+                                <option value="top1000">Top 1000 Port (1-1000)</option>
+                                <option value="all">Tüm Portlar (1-65535)</option>
+                                <option value="custom">Özel Aralık</option>
+                                </select>
+                                </div>
+                                </div>
+                                
+                                {portOption === 'custom' && (
+                                <div style={{ marginBottom: '16px' }}>
+                                <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', fontWeight: '500', color: '#8b92a7' }}>
+                                Özel Port Aralığı
+                                </label>
+                                <input
+                                type="text"
+                                value={customPortRange}
+                                onChange={e => setCustomPortRange(e.target.value)}
+                                placeholder="örn. 1-1000 veya 80,443,8080"
+                                disabled={scanning}
+                                style={{
+                                width: '100%',
+                                padding: '12px 16px',
+                                borderRadius: '8px',
+                                border: '1px solid #2d3748',
+                                background: '#252b3b',
+                                color: '#e4e6eb',
+                                fontSize: '14px',
+                                outline: 'none'
+                                }}
+                                />
+                                <div style={{ fontSize: '11px', color: '#8b92a7', marginTop: '4px' }}>
+                                💡 Aralık (1-1000) veya virgülle ayrılmış portlar (80,443,8080)
+                                </div>
+                                </div>
+                                )}
+
+                                <button
+                                    onClick={handleScan}
+                                    disabled={!target || scanning}
+                                    style={{
+                                        padding: '14px 32px',
+                                        borderRadius: '8px',
+                                        border: 'none',
+                                        background: scanning ? '#4a5568' : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                                        color: '#fff',
+                                        fontWeight: '600',
+                                        fontSize: '15px',
+                                        cursor: scanning ? 'not-allowed' : 'pointer',
+                                        boxShadow: scanning ? 'none' : '0 4px 12px rgba(102, 126, 234, 0.4)',
+                                        width: '200px',
+                                        transition: 'all 0.3s ease',
+                                        transform: 'scale(1)'
+                                    }}
+                                    onMouseEnter={(e) => {
+                                        if (!scanning && target) {
+                                            e.currentTarget.style.transform = 'scale(1.05)';
+                                            e.currentTarget.style.boxShadow = '0 6px 20px rgba(102, 126, 234, 0.6)';
+                                        }
+                                    }}
+                                    onMouseLeave={(e) => {
+                                        e.currentTarget.style.transform = 'scale(1)';
+                                        e.currentTarget.style.boxShadow = scanning ? 'none' : '0 4px 12px rgba(102, 126, 234, 0.4)';
+                                    }}
+                                >
+                                    {scanning ? '⏳ Taranıyor...' : '🚀 Taramayı Başlat'}
+                                </button>
+
+                                {scanning && (
+                                    <div style={{ marginTop: '20px', animation: 'fadeIn 0.3s ease' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                                            <span style={{ fontSize: '13px', color: '#8b92a7' }}>Tarama İlerlemesi</span>
+                                            <span style={{ fontSize: '13px', fontWeight: '600', color: '#667eea', animation: 'pulse 1.5s ease-in-out infinite' }}>
+                                                {Math.round(scanProgress)}%
+                                            </span>
+                                        </div>
+                                        <div style={{
+                                            width: '100%',
+                                            height: '8px',
+                                            background: '#252b3b',
+                                            borderRadius: '4px',
+                                            overflow: 'hidden',
+                                            position: 'relative'
+                                        }}>
+                                            <div style={{
+                                                width: `${scanProgress}%`,
+                                                height: '100%',
+                                                background: 'linear-gradient(90deg, #667eea 0%, #764ba2 100%)',
+                                                transition: 'width 0.3s ease',
+                                                position: 'relative',
+                                                overflow: 'hidden'
+                                            }}>
+                                                <div style={{
+                                                    position: 'absolute',
+                                                    top: 0,
+                                                    left: 0,
+                                                    bottom: 0,
+                                                    right: 0,
+                                                    background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent)',
+                                                    animation: 'shimmer 1.5s infinite'
+                                                }} />
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Results */}
+                            {scanResults && !scanResults.error && (
+                                <>
+                                    {/* WAF Detection Banner */}
+                                    {scanResults.waf && scanResults.waf.detected && (
+                                        <div style={{
+                                            background: 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)',
+                                            borderRadius: '12px',
+                                            padding: '16px 24px',
+                                            marginBottom: '24px',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: '12px',
+                                            boxShadow: '0 4px 12px rgba(240, 147, 251, 0.3)'
+                                        }}>
+                                            <span style={{ fontSize: '24px' }}>🛡️</span>
+                                            <div>
+                                                <div style={{ fontWeight: '600', fontSize: '15px', marginBottom: '4px' }}>
+                                                    WAF/Firewall Tespit Edildi
+                                                </div>
+                                                <div style={{ fontSize: '13px', opacity: 0.9 }}>
+                                                    {scanResults.waf.vendor ? `Vendor: ${scanResults.waf.vendor.toUpperCase()}` : 'Bilinmeyen WAF'}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Summary Cards */}
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', marginBottom: '24px' }}>
+                                        {[
+                                            { label: 'Açık Portlar', value: scanResults.summary.openPorts, color: '#667eea', icon: '🔌' },
+                                            { label: 'Toplam Zafiyet', value: scanResults.summary.vulnerabilities, color: '#dc3545', icon: '🛡️' },
+                                            { label: 'Kritik Seviye', value: scanResults.summary.criticalVulns, color: '#dc3545', icon: '🔴' },
+                                            { label: 'Yüksek Seviye', value: scanResults.summary.highVulns, color: '#fd7e14', icon: '🟠' }
+                                        ].map((card, idx) => (
+                                            <div key={idx} style={{
+                                                background: '#1a1f2e',
+                                                borderRadius: '12px',
+                                                padding: '20px',
+                                                border: '1px solid #2d3748',
+                                                boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
+                                                transition: 'all 0.3s ease',
+                                                cursor: 'default',
+                                                animation: `fadeIn 0.5s ease ${idx * 0.1}s both`
+                                            }}
+                                            onMouseEnter={(e) => {
+                                                e.currentTarget.style.transform = 'translateY(-4px)';
+                                                e.currentTarget.style.boxShadow = '0 8px 24px rgba(0,0,0,0.3)';
+                                                e.currentTarget.style.borderColor = card.color;
+                                            }}
+                                            onMouseLeave={(e) => {
+                                                e.currentTarget.style.transform = 'translateY(0)';
+                                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.2)';
+                                                e.currentTarget.style.borderColor = '#2d3748';
+                                            }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                                                    <div style={{ fontSize: '13px', color: '#8b92a7' }}>{card.label}</div>
+                                                    <div style={{ fontSize: '20px' }}>{card.icon}</div>
+                                                </div>
+                                                <div style={{ fontSize: '32px', fontWeight: '700', color: card.color }}>{card.value}</div>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    {/* Tabs */}
+                                    <div style={{
+                                        background: '#1a1f2e',
+                                        borderRadius: '12px',
+                                        border: '1px solid #2d3748',
+                                        boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
+                                        overflow: 'hidden',
+                                        animation: 'fadeIn 0.5s ease 0.4s both'
+                                    }}>
+                                        <div style={{
+                                            display: 'flex',
+                                            borderBottom: '1px solid #2d3748',
+                                            background: '#252b3b'
+                                        }}>
+                                            {['overview', 'ports', 'vulnerabilities'].map(tab => (
+                                                <button
+                                                    key={tab}
+                                                    onClick={() => setActiveTab(tab)}
+                                                    style={{
+                                                        padding: '16px 24px',
+                                                        border: 'none',
+                                                        background: activeTab === tab ? '#1a1f2e' : 'transparent',
+                                                        color: activeTab === tab ? '#667eea' : '#8b92a7',
+                                                        fontWeight: '600',
+                                                        fontSize: '14px',
+                                                        cursor: 'pointer',
+                                                        borderBottom: activeTab === tab ? '2px solid #667eea' : '2px solid transparent',
+                                                        transition: 'all 0.3s ease'
+                                                    }}
+                                                    onMouseEnter={(e) => {
+                                                        if (activeTab !== tab) {
+                                                            e.currentTarget.style.color = '#e4e6eb';
+                                                            e.currentTarget.style.background = '#1f2533';
+                                                        }
+                                                    }}
+                                                    onMouseLeave={(e) => {
+                                                        if (activeTab !== tab) {
+                                                            e.currentTarget.style.color = '#8b92a7';
+                                                            e.currentTarget.style.background = 'transparent';
+                                                        }
+                                                    }}
+                                                >
+                                                    {tab === 'overview' && '📊 Genel Bakış'}
+                                                    {tab === 'ports' && '🔌 Açık Portlar'}
+                                                    {tab === 'vulnerabilities' && '🛡️ Zafiyetler'}
+                                                </button>
+                                            ))}
+                                        </div>
+
+                                        <div style={{ padding: '24px' }}>
+                                            {activeTab === 'overview' && (
+                                                <div>
+                                                    <h3 style={{ marginTop: 0, fontSize: '16px', marginBottom: '16px' }}>Tarama Özeti</h3>
+                                                    <div style={{ fontSize: '14px', lineHeight: '1.8', color: '#b8bcc8' }}>
+                                                        <p><strong>Hedef:</strong> {scanResults.target}</p>
+                                                        <p><strong>Tarama Zamanı:</strong> {scanResults.timestamp}</p>
+                                                        <p><strong>Tarama Tipi:</strong> {scanType === 'full' ? 'Tam Tarama' : scanType === 'quick' ? 'Hızlı Tarama' : 'Derin Tarama'}</p>
+                                                        <p><strong>Port Seçeneği:</strong> {
+                                            portOption === 'top100' ? 'Top 100 Port' :
+                                            portOption === 'top1000' ? 'Top 1000 Port (1-1000)' :
+                                            portOption === 'all' ? 'Tüm Portlar (1-65535)' :
+                                            `Özel: ${customPortRange}`
+                                        }</p>
+                                                        <p><strong>Taranan Port Sayısı:</strong> {scanResults.summary.totalPorts}</p>
+                                                        <p><strong>Açık Port Sayısı:</strong> {scanResults.summary.openPorts}</p>
+                                                        <p><strong>Tespit Edilen Zafiyet:</strong> {scanResults.summary.vulnerabilities}</p>
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            {activeTab === 'ports' && (
+                                                <div style={{ animation: 'fadeIn 0.3s ease' }}>
+                                                    <h3 style={{ marginTop: 0, fontSize: '16px', marginBottom: '16px' }}>
+                                                        Açık Portlar ve Servisler ({scanResults.openPorts.length})
+                                                    </h3>
+                                                    {scanResults.openPorts.length === 0 ? (
+                                                        <div style={{
+                                                            background: '#252b3b',
+                                                            borderRadius: '8px',
+                                                            padding: '40px',
+                                                            textAlign: 'center',
+                                                            border: '1px solid #2d3748'
+                                                        }}>
+                                                            <div style={{ fontSize: '48px', marginBottom: '16px' }}>🔒</div>
+                                                            <h4 style={{ margin: '0 0 8px 0', color: '#28a745' }}>Açık Port Bulunamadı</h4>
+                                                            <p style={{ margin: 0, fontSize: '13px', color: '#8b92a7' }}>
+                                                                Tarama sonucunda açık port tespit edilmedi.
+                                                            </p>
+                                                        </div>
+                                                    ) : (
+                                                        <div style={{ overflowX: 'auto' }}>
+                                                            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                                                                <thead>
+                                                                    <tr style={{ borderBottom: '2px solid #2d3748' }}>
+                                                                        <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', color: '#8b92a7', fontWeight: '600' }}>Port</th>
+                                                                        <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', color: '#8b92a7', fontWeight: '600' }}>Servis</th>
+                                                                        <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', color: '#8b92a7', fontWeight: '600' }}>Versiyon</th>
+                                                                        <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', color: '#8b92a7', fontWeight: '600' }}>Durum</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody>
+                                                                    {scanResults.openPorts.map((port, idx) => (
+                                                                        <tr key={idx} style={{ 
+                                                                            borderBottom: '1px solid #2d3748',
+                                                                            transition: 'background 0.2s ease'
+                                                                        }}
+                                                                        onMouseEnter={(e) => e.currentTarget.style.background = '#252b3b'}
+                                                                        onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}>
+                                                                            <td style={{ padding: '12px', fontSize: '14px', color: '#e4e6eb', fontWeight: '600' }}>{port.port}</td>
+                                                                            <td style={{ padding: '12px', fontSize: '14px', color: '#b8bcc8' }}>{port.service}</td>
+                                                                            <td style={{ padding: '12px', fontSize: '14px', color: '#b8bcc8' }}>{port.version}</td>
+                                                                            <td style={{ padding: '12px' }}>
+                                                                                <span style={{
+                                                                                    padding: '4px 12px',
+                                                                                    borderRadius: '12px',
+                                                                                    fontSize: '11px',
+                                                                                    fontWeight: '600',
+                                                                                    backgroundColor: '#28a74533',
+                                                                                    color: '#28a745',
+                                                                                    border: '1px solid #28a745'
+                                                                                }}>
+                                                                                    {port.state.toUpperCase()}
+                                                                                </span>
+                                                                            </td>
+                                                                        </tr>
+                                                                    ))}
+                                                                </tbody>
+                                                            </table>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            {activeTab === 'vulnerabilities' && (
+                                                <div style={{ animation: 'fadeIn 0.3s ease' }}>
+                                                    <h3 style={{ marginTop: 0, fontSize: '16px', marginBottom: '16px' }}>
+                                                        Tespit Edilen Zafiyetler ({scanResults.vulnerabilities.length})
+                                                    </h3>
+                                                    {scanResults.vulnerabilities.length === 0 ? (
+                                                        <div style={{
+                                                            background: '#252b3b',
+                                                            borderRadius: '8px',
+                                                            padding: '40px',
+                                                            textAlign: 'center',
+                                                            border: '1px solid #2d3748'
+                                                        }}>
+                                                            <div style={{ fontSize: '48px', marginBottom: '16px' }}>✅</div>
+                                                            <h4 style={{ margin: '0 0 8px 0', color: '#28a745' }}>Zafiyet Bulunamadı</h4>
+                                                            <p style={{ margin: 0, fontSize: '13px', color: '#8b92a7' }}>
+                                                                Tarama sonucunda bilinen bir güvenlik açığı tespit edilmedi.
+                                                            </p>
+                                                        </div>
+                                                    ) : (
+                                                        scanResults.vulnerabilities.map((vuln, idx) => (
+                                                            <div key={idx} style={{
+                                                                background: '#252b3b',
+                                                                borderRadius: '8px',
+                                                                padding: '20px',
+                                                                marginBottom: '16px',
+                                                                border: `1px solid ${getSeverityColor(vuln.severity)}33`,
+                                                                transition: 'all 0.3s ease',
+                                                                animation: `fadeIn 0.3s ease ${idx * 0.1}s both`
+                                                            }}
+                                                            onMouseEnter={(e) => {
+                                                                e.currentTarget.style.transform = 'translateX(4px)';
+                                                                e.currentTarget.style.boxShadow = `0 4px 12px ${getSeverityColor(vuln.severity)}44`;
+                                                            }}
+                                                            onMouseLeave={(e) => {
+                                                                e.currentTarget.style.transform = 'translateX(0)';
+                                                                e.currentTarget.style.boxShadow = 'none';
+                                                            }}>
+                                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: '12px' }}>
+                                                                    <div style={{ flex: 1 }}>
+                                                                        <h4 style={{ margin: '0 0 8px 0', fontSize: '15px', color: '#e4e6eb' }}>{vuln.title}</h4>
+                                                                        <div style={{ fontSize: '12px', color: '#8b92a7', marginBottom: '8px' }}>
+                                                                            <span style={{ marginRight: '16px' }}>📌 {vuln.id}</span>
+                                                                            <span style={{ marginRight: '16px' }}>🔌 Port: {vuln.port}</span>
+                                                                            <span>⚙️ {vuln.service}</span>
+                                                                        </div>
+                                                                    </div>
+                                                                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0 }}>
+                                                                        {getSeverityBadge(vuln.severity)}
+                                                                        {vuln.cvss && (
+                                                                            <span style={{
+                                                                                padding: '4px 12px',
+                                                                                borderRadius: '12px',
+                                                                                fontSize: '11px',
+                                                                                fontWeight: '600',
+                                                                                backgroundColor: '#667eea33',
+                                                                                color: '#667eea',
+                                                                                border: '1px solid #667eea'
+                                                                            }}>
+                                                                                CVSS: {vuln.cvss}
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+                                                                <p style={{ margin: '0 0 12px 0', fontSize: '13px', lineHeight: '1.6', color: '#b8bcc8' }}>
+                                                                    {vuln.description}
+                                                                </p>
+                                                                {vuln.links && (
+                                                                    <div style={{ 
+                                                                        borderTop: '1px solid #2d3748', 
+                                                                        paddingTop: '12px',
+                                                                        display: 'flex',
+                                                                        flexWrap: 'wrap',
+                                                                        gap: '8px'
+                                                                    }}>
+                                                                        <span style={{ fontSize: '12px', color: '#8b92a7', marginRight: '8px' }}>🔗 Kaynaklar:</span>
+                                                                        {vuln.links.nvd && (
+                                                                            <a href={vuln.links.nvd} target="_blank" rel="noopener noreferrer" style={{
+                                                                                padding: '4px 10px',
+                                                                                borderRadius: '6px',
+                                                                                fontSize: '11px',
+                                                                                fontWeight: '500',
+                                                                                backgroundColor: '#667eea22',
+                                                                                color: '#667eea',
+                                                                                textDecoration: 'none',
+                                                                                border: '1px solid #667eea44',
+                                                                                transition: 'all 0.2s'
+                                                                            }}>
+                                                                                NVD
+                                                                            </a>
+                                                                        )}
+                                                                        {vuln.links.exploitdb && (
+                                                                            <a href={vuln.links.exploitdb} target="_blank" rel="noopener noreferrer" style={{
+                                                                                padding: '4px 10px',
+                                                                                borderRadius: '6px',
+                                                                                fontSize: '11px',
+                                                                                fontWeight: '500',
+                                                                                backgroundColor: '#dc354522',
+                                                                                color: '#dc3545',
+                                                                                textDecoration: 'none',
+                                                                                border: '1px solid #dc354544',
+                                                                                transition: 'all 0.2s'
+                                                                            }}>
+                                                                                Exploit-DB
+                                                                            </a>
+                                                                        )}
+                                                                        {vuln.links.cvedetails && (
+                                                                            <a href={vuln.links.cvedetails} target="_blank" rel="noopener noreferrer" style={{
+                                                                                padding: '4px 10px',
+                                                                                borderRadius: '6px',
+                                                                                fontSize: '11px',
+                                                                                fontWeight: '500',
+                                                                                backgroundColor: '#28a74522',
+                                                                                color: '#28a745',
+                                                                                textDecoration: 'none',
+                                                                                border: '1px solid #28a74544',
+                                                                                transition: 'all 0.2s'
+                                                                            }}>
+                                                                                CVE Details
+                                                                            </a>
+                                                                        )}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        ))
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                </>
+                            )}
+
+                            {scanResults && scanResults.error && (
+                                <div style={{
+                                    background: '#1a1f2e',
+                                    borderRadius: '12px',
+                                    padding: '24px',
+                                    border: '1px solid #dc3545',
+                                    textAlign: 'center'
+                                }}>
+                                    <div style={{ fontSize: '48px', marginBottom: '16px' }}>⚠️</div>
+                                    <h3 style={{ color: '#dc3545', marginBottom: '8px' }}>Hata</h3>
+                                    <p style={{ color: '#b8bcc8' }}>{scanResults.message}</p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
