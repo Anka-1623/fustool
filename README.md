@@ -1,4 +1,5 @@
 <<<<<<< HEAD
+<<<<<<< HEAD
 # 🛡️ FusTool - Professional Security Scanner
 
 FusTool, Nessus tarzında profesyonel bir güvenlik tarama aracıdır. Port taraması, versiyon tespiti ve CVE zafiyet analizi yapabilen modern bir web uygulamasıdır.
@@ -213,3 +214,6 @@ FusTool - Professional Security Scanner
 =======
 # fustool
 >>>>>>> 1973f6e3ac6d5e3af13bc214506aba72c47be744
+=======
+# fustool
+>>>>>>> 612002cfe3504b06fdd2d1d2ca72046d6ff13e65
